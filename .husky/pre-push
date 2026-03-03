@@ -1,0 +1,11 @@
+#!/bin/sh
+. "$(dirname "$0")/_/husky.sh"
+
+yarn test:ci &
+PID1=$!
+
+cd sdk && yarn test:ci &
+PID2=$!
+
+wait $PID1
+wait $PID2

@@ -1,0 +1,189 @@
+import { tz } from "@date-fns/tz";
+import { i18n } from "@lingui/core";
+import { t } from "@lingui/macro";
+import type { Locale as DateLocale } from "date-fns";
+import { format } from "date-fns/format";
+import { formatRelative } from "date-fns/formatRelative";
+import { enUS as dateEn } from "date-fns/locale/en-US";
+import words from "lodash/words";
+
+import { TradeActionType } from "sdk/utils/tradeHistory/types";
+
+import { LOCALE_DATE_LOCALE_MAP } from "components/DateRangeSelect/DateRangeSelect";
+
+import { CustomErrorName } from "./CustomErrorName";
+
+export function getOrderActionText(eventName: TradeActionType) {
+  let actionText = "";
+
+  if (eventName === TradeActionType.OrderCreated) {
+    actionText = t`Create`;
+  }
+
+  if (eventName === TradeActionType.OrderCancelled) {
+    actionText = t`Cancel`;
+  }
+
+  if (eventName === TradeActionType.OrderExecuted) {
+    actionText = t`Execute`;
+  }
+
+  if (eventName === TradeActionType.OrderUpdated) {
+    actionText = t`Update`;
+  }
+
+  if (eventName === TradeActionType.OrderFrozen) {
+    actionText = t`Freeze`;
+  }
+
+  return actionText;
+}
+export type TooltipState = "success" | "error" | "muted" | undefined;
+export type TooltipString =
+  | undefined
+  | string
+  | {
+      text: string | undefined;
+      state?: TooltipState;
+    };
+
+export function numberToState(value: bigint | undefined): TooltipState {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (value > 0) {
+    return "success";
+  }
+  if (value < 0) {
+    return "error";
+  }
+
+  return undefined;
+}
+export type Line =
+  | TooltipString
+  | TooltipString[]
+  | {
+      key: string;
+      value: TooltipString;
+    };
+export type TooltipContent = Line[];
+export function lines(...args: TooltipContent): TooltipContent {
+  return args;
+}
+export function infoRow(key: string, value: TooltipString): Line {
+  return {
+    key,
+    value,
+  };
+}
+
+export type RowDetails = {
+  action: string;
+  actionComment?: TooltipContent;
+  isActionError?: boolean;
+  timestamp: string;
+  timestampUTC: string;
+  market: string;
+  fullMarket?: string;
+  indexName?: string;
+  poolName?: string;
+  fullMarketNames?: {
+    indexName: string;
+    poolName: string;
+  }[];
+  size: string;
+  price: string;
+  priceComment: TooltipContent | null;
+  pnl?: string;
+  pnlState?: TooltipState;
+  isLong?: boolean;
+  indexTokenSymbol?: string;
+  swapFromTokenSymbol?: string;
+  swapFromTokenAmount?: string;
+  swapToTokenSymbol?: string;
+  swapToTokenAmount?: string;
+  //#region CSV fields
+  marketPrice?: string;
+  executionPrice?: string;
+  acceptablePrice?: string;
+  priceImpact?: string;
+  triggerPrice?: string;
+  //#endregion
+};
+
+const CUSTOM_DATE_LOCALES = Object.fromEntries(
+  Object.entries(LOCALE_DATE_LOCALE_MAP).map(([locale, dateLocale]) => {
+    const originalFormatRelative = dateLocale.formatRelative;
+
+    const customDateLocale = {
+      ...dateLocale,
+      formatRelative: (...args: Parameters<typeof originalFormatRelative>) => {
+        const token = args[0];
+        // @see docs for patterns https://date-fns.org/v4.1.0/docs/format
+
+        if (token === "other" || !originalFormatRelative) {
+          return "dd MMM yyyy, HH:mm";
+        }
+
+        if (token === "lastWeek") {
+          return "eeee, HH:mm";
+        }
+
+        return originalFormatRelative(...args);
+      },
+    };
+
+    return [locale, customDateLocale];
+  })
+);
+
+/**
+ * This format is understandable by the Google Sheets
+ */
+export function formatTradeActionTimestamp(timestamp: number, relativeTimestamp = true) {
+  const localeStr = i18n.locale;
+
+  const locale: DateLocale = CUSTOM_DATE_LOCALES[localeStr] ?? dateEn;
+
+  if (!relativeTimestamp) {
+    return format(new Date(timestamp * 1000), "yyyy-MM-dd HH:mm:ss", {
+      locale,
+    });
+  }
+
+  return formatRelative(new Date(timestamp * 1000), new Date(), {
+    locale,
+  });
+}
+
+export function formatTradeActionTimestampUTC(timestamp: number) {
+  return `UTC: ${format(timestamp * 1000, "yyyy-MM-dd HH:mm:ss", {
+    in: tz("UTC"),
+  })}`;
+}
+
+export type MakeOptional<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
+
+export function getErrorTooltipTitle(errorName: string, isMarketOrder: boolean) {
+  if (errorName === CustomErrorName.OrderNotFulfillableAtAcceptablePrice && !isMarketOrder) {
+    return t`Execution price didn't meet acceptable price. Order will fill when the condition is met.`;
+  } else if (errorName === CustomErrorName.OrderNotFulfillableAtAcceptablePrice && isMarketOrder) {
+    return t`Execution price didn't meet acceptable price`;
+  } else if (errorName === CustomErrorName.InsufficientReserveForOpenInterest && !isMarketOrder) {
+    return t`Insufficient liquidity. Order will fill when liquidity is available.`;
+  } else if (errorName === CustomErrorName.InsufficientReserveForOpenInterest && isMarketOrder) {
+    return t`Insufficient liquidity`;
+  } else if (errorName === CustomErrorName.InsufficientSwapOutputAmount && !isMarketOrder) {
+    return t`Insufficient liquidity`;
+  } else if (errorName === CustomErrorName.InsufficientSwapOutputAmount && isMarketOrder) {
+    return t`Insufficient liquidity`;
+  }
+
+  return t`Reason: ${words(errorName).join(" ").toLowerCase()}`;
+}
+
+const DOUBLE_NON_BREAKING_SPACE = String.fromCharCode(160) + String.fromCharCode(160);
+export const INEQUALITY_GT = ">" + DOUBLE_NON_BREAKING_SPACE;
+export const INEQUALITY_LT = "<" + DOUBLE_NON_BREAKING_SPACE;
